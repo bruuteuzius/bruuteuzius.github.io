@@ -2,7 +2,7 @@
 title: Betsy
 lead: en (Twents) tegen je huis praten
 published: 2026-05-25
-tags: [homelab, llm, ollama, home-assistant]
+tags: [homelab, llm, ollama, lemonade, home-assistant]
 authors:
     - name: "bruuteuzius"
       gitHubUserName: "bruuteuzius"
@@ -197,8 +197,94 @@ Dit scheelt (uit ervaring) maar 1 seconde tegenover de Wyoming protocollen als A
 
 Voor nu is dit eerst even genoeg geblogged. Later pas ik deze post aan voor de volgende onderwerpen, ik ga nu eerst een test-periode in met een Engelstalige Nabu.
 
-## Een ander wake-word
+## Update 15-12-2026
+
+> _Die test-periode is iets uitgelopen. Een half jaar later is er zoveel veranderd dat er van de setup hierboven bijna niks meer over is. Tijd voor een update!_
+
+### Dag Ollama, hallo Lemonade
+Eind augustus kwam ik [Lemonade Server](https://lemonade-server.ai/) tegen. Dat is een open source LLM server die llama.cpp met Vulkan gebruikt, dus die werkt gewoon op de Intel Arc. En het mooiste: Whisper zit er ook in. Eén server voor het taalmodel én voor spraak-naar-tekst.
+Geen lijp library path meer en geen zelfgeknutselde whisper docker image. Beide docker-composes van hierboven zijn inmiddels uitgecommentarieerd.
+
+Lemonade draait trouwens niet in docker, maar gewoon als `.deb` package met een systemd service op de nasischijf. Vond ik eerst een beetje vloeken in de kerk, maar het werkt prima.
+Voor Home Assistant is er een [Lemonade integratie](https://github.com/rubixhacker/lemonade-home-assistant) (via HACS) die meteen een conversation agent, STT en TTS levert. Peuleschil, weer.
+
+Alleen Piper draait nog in docker. Die praat inmiddels wel Nederlands (nou ja, Vlaams) :
+
+```yaml
+services:
+  wyoming-piper-igpu:
+    container_name: wyoming-piper-igpu
+    image: rhasspy/wyoming-piper
+    command: --voice nl_BE-nathalie-medium
+    volumes:
+      - ${DOCKER}/piper-data:/data
+    ports:
+      - "10200:10200"
+    restart: unless-stopped
+```
+
+De pipeline is nu dus: wake-word op de Voice PE → Whisper Large v3 Turbo (in Lemonade, in het Nederlands, met een prompt vol woorden die bij ons huis horen) → LLM in Lemonade → Piper met Nathalie.
 
 ## Nederlands model zoeken/aanpassen
+Ik begon met **Gemma 4 12B**. Prima Nederlands, maar die vrat zoveel geheugen dat ie na een tijdje grotendeels in swap stond. Lekker snel dan. Toen ben ik overgestapt op **Qwen3.5-9B**, met het "nadenken" uit. Past ruim op de kaart naast Whisper, en een antwoord op "Wat is de hoofdstad van Australië?" komt binnen 2 à 4 seconden. In het Nederlands! Geen lappen Engelse tekst meer.
+
+### Nabu kan praten, maar niks doen
+Toen kwam ik erachter dat Nabu alleen de lampen uit deed als ik precies de zin zei waar een automation op triggert. Zei ik "Wil je de rolluiken alleen aan de voorkant en zijkant naar beneden doen?" dan kreeg ik een heel vaag verhaal terug. Iets als : "Ik kan niet zien hoeveel rolluiken er zijn, want dat hangt af van je specifieke huis". Ehh ja, precies daarom vraag ik het jou 🤬
+
+Oorzaak: bij de Lemonade conversation agent stond de **Home Assistant LLM API** leeg. Het model zag dus helemaal geen apparaten en kon alleen kletsen. Een vinkje bij "Assist" en ineens heeft ie tools. Daarna heb ik de lijst met blootgestelde entities flink uitgedund. Er stonden er 138 open, inclusief schijftemperaturen van de NAS en een `scene.new_scene`. Dat is allemaal ruis voor een 9B modelletje.
+
+Wat ik ook leerde: zo'n klein model zegt heel vrolijk "Ik heb de lamp aangezet" zonder dat ie ook maar iets heeft aangezet. Dus nooit het antwoord van Nabu geloven, altijd checken of de lamp ook echt aan is. De prompt van de agent is daarom vrij streng geworden:
+
+- Bedien het huis ALLEEN via tools, roep eerst de tool aan en antwoord daarna pas.
+- Meerdere apparaten? Eén aanroep per apparaat.
+- Rolluiken dicht/naar beneden = uit, open/omhoog = aan, en altijd met de naam erbij (anders gaan ze allemaal 😅).
+- Je weet NIET hoe laat het is, vraag eerst de tijd op. Nabu dacht namelijk dat het 16:38 was terwijl het 19:55 was.
+- Korte Nederlandse antwoorden, het wordt toch uitgesproken.
+
+### Eigen tools
+Sommige dingen kan Assist uit zichzelf niet, dus daar heb ik scripts voor gemaakt die het LLM als tool kan gebruiken:
+
+- **Opdracht op tijdstip**: "vannacht om 4 uur doe de tuinverlichting uit" of "over 15 minuten ...". Er zit een ingebouwde tool in HA voor (`schedule_command`), maar Qwen stuurde daar steeds lege argumenten naar. Zes keer achter elkaar. Dus eigen script.
+- **Vaatwasser starten**: met programma (eco, nachtwas, intensief enz.) en optioneel een starttijd. Werkt alleen als "Start op afstand" aanstaat en de deur dicht is, dat zegt Nabu er dan netjes bij.
+- **Film/serie toevoegen**: zoekt de film op in Radarr (of serie in Sonarr) en zet hem in de lijst. Grappig detail: het eerste zoekresultaat voor "The Fast and the Furious" is een film uit 1954. Het script kiest nu de exacte titel met de meeste stemmen, en dan krijg je gewoon die uit 2001.
+
+Belangrijk truukje: zo'n script moet meteen terugkomen, anders zit het LLM te wachten tot 4 uur 's nachts. Het rekent dus het tijdstip uit, geeft het wachten door aan een tweede script en antwoordt direct "Gepland". Nadeel: een herstart van HA en de planning is weg.
+
+### Server disconnected?!
+Met tools kwam er een nieuw probleem: "Error talking to Lemonade Server: Server disconnected". Altijd precies na een tool-aanroep. Na veel zoeken bleek dat de server de verbinding dichtgooit na een gestreamd antwoord, terwijl hij wel zegt dat ie hem open houdt (keep-alive). Home Assistant hergebruikt die verbinding voor het tweede verzoek met het resultaat van de tool... en die is dan al dicht.
+Oplossing: een klein python proxytje tussen HA en Lemonade dat bij elk antwoord gewoon `Connection: close` meestuurt. Lelijk, maar het werkt.
+
+Later nog een keer een rood lampje op de Voice PE na het wake-word: de proxy gaf een gecomprimeerd antwoord door zonder te zeggen dat het gecomprimeerd was. De Lemonade integratie snapte er niks van en dan is er ineens ook geen spraak-naar-tekst meer. Ook weer opgelost in de proxy.
+
+### Groter model: Qwen4-35B-A3B
+Een collega wees me erop dat je tegenwoordig ook modellen kan draaien die niet helemaal in je VRAM passen. **Qwen4-35B-A3B** is 35B groot, maar rekent per woord maar met ±3B (Mixture of Experts). De experts van een deel van de lagen kun je dan in het gewone werkgeheugen zetten en de rest op de kaart. Mijn nasischijf heeft 64GB geheugen, dus dat kan.
+
+Lemonade's eigen llama.cpp kende dat model nog niet, dus die draait nu met een losse llama-server (Vulkan build) naast Lemonade :
+
+```bash
+./llama-server \
+  -m ~/llm/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf \
+  -ngl 99 -ncmoe 26 -fa on -t 6 \
+  -c 131072 -np 2 --kv-unified -ctk q8_0 -ctv q8_0 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  --jinja --chat-template-kwargs '{"enable_thinking":false}'
+```
+
+`-ncmoe 26` betekent: de experts van de eerste 26 lagen in het werkgeheugen. Minder kan, dan is ie iets sneller, maar dan past de context van 131k niet meer op de kaart. Dat levert ±14-15 tokens per seconde op voor tekst en wat meer voor code. Niet supersnel, maar wel een stuk slimmer dan de 9B.
+
+Het grote nadeel: Whisper + Qwen4 óf Whisper + Qwen3.5-9B passen in de 16GB, maar nooit alle drie. Dus heb ik een scriptje gemaakt waarmee ik wissel, en de proxy stuurt het verkeer naar het goede model :
+
+```bash
+llm-mode status   # welk model draait er
+llm-mode qwen4    # Qwen4-35B-A3B (±1 minuut opstarten)
+llm-mode qwen35   # terug naar Qwen3.5-9B (±10 seconden)
+```
+
+Home Assistant merkt daar niks van. Een spraakopdracht duurt met Qwen4 ±4-9 seconden, met de 9B was dat 1-3 seconden. Om te voorkomen dat de eerste opdracht na een herstart 45 seconden duurt, stuur ik bij het opstarten meteen een nep-verzoek met de hele HA prompt erin. Dan staat die alvast in de cache.
+
+## Een ander wake-word
+Ehh ja. Het is nog steeds "Okay Nabu" 😅 En de grap is: mijn voice pipeline heet ondertussen gewoon GUPPI. Te nerdy dus, maar toch gedaan.
+Het plan is nog steeds een eigen wake-word trainen met [openWakeWord](https://github.com/dscripka/openWakeWord). Maar dat staat nog op de lijst.
 
 ## Model aanpassen voor Twents
+Daar ben ik nog niet aan toegekomen. Qwen4 kan prima Nederlands, maar van dialect (en humor) bakt ie nog niet zoveel. Twents praten tegen je huis is dus nog toekomstmuziek. Wordt vervolgd!
