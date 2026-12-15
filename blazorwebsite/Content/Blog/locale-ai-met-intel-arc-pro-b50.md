@@ -202,7 +202,7 @@ Voor nu is dit eerst even genoeg geblogged. Later pas ik deze post aan voor de v
 > _Die test-periode is iets uitgelopen. Een half jaar later is er zoveel veranderd dat er van de setup hierboven bijna niks meer over is. Tijd voor een update!_
 
 ### Dag Ollama, hallo Lemonade
-Eind augustus kwam ik [Lemonade Server](https://lemonade-server.ai/) tegen. Dat is een open source LLM server die llama.cpp met Vulkan gebruikt, dus die werkt gewoon op de Intel Arc. En het mooiste: Whisper zit er ook in. Eén server voor het taalmodel én voor spraak-naar-tekst.
+Eind augustus kwam ik [Lemonade Server](https://lemonade-server.ai/) tegen. Nieuwer en fancier dan Ollama, en het kan meerdere modellen tegelijk draaien. Het gebruikt llama.cpp met Vulkan, dus het werkt gewoon op de Intel Arc. En Whisper zit er ook in. Eén server voor het taalmodel én voor spraak-naar-tekst, tegelijk geladen.
 Geen lijp library path meer en geen zelfgeknutselde whisper docker image. Beide docker-composes van hierboven zijn inmiddels uitgecommentarieerd.
 
 Lemonade draait trouwens niet in docker, maar gewoon als `.deb` package met een systemd service op de nasischijf. Vond ik eerst een beetje vloeken in de kerk, maar het werkt prima.
@@ -272,19 +272,44 @@ Lemonade's eigen llama.cpp kende dat model nog niet, dus die draait nu met een l
 
 `-ncmoe 26` betekent: de experts van de eerste 26 lagen in het werkgeheugen. Minder kan, dan is ie iets sneller, maar dan past de context van 131k niet meer op de kaart. Dat levert ±14-15 tokens per seconde op voor tekst en wat meer voor code. Niet supersnel, maar wel een stuk slimmer dan de 9B.
 
-Het grote nadeel: Whisper + Qwen4 óf Whisper + Qwen3.5-9B passen in de 16GB, maar nooit alle drie. Dus heb ik een scriptje gemaakt waarmee ik wissel, en de proxy stuurt het verkeer naar het goede model :
+Qwen4 heeft de 9B dus vervangen. Whisper + Qwen4 past precies in de 16GB, voor de 9B is er geen plek meer naast. De proxy stuurt alle verzoeken voor het oude model gewoon door naar Qwen4, dus Home Assistant merkt daar niks van. Mocht Qwen4 toch tegenvallen, dan kan ik met een scriptje terug :
 
 ```bash
 llm-mode status   # welk model draait er
-llm-mode qwen4    # Qwen4-35B-A3B (±1 minuut opstarten)
 llm-mode qwen35   # terug naar Qwen3.5-9B (±10 seconden)
+llm-mode qwen4    # weer Qwen4-35B-A3B (±1 minuut opstarten)
 ```
-
-Home Assistant merkt daar niks van. Een spraakopdracht duurt met Qwen4 ±4-9 seconden, met de 9B was dat 1-3 seconden. Om te voorkomen dat de eerste opdracht na een herstart 45 seconden duurt, stuur ik bij het opstarten meteen een nep-verzoek met de hele HA prompt erin. Dan staat die alvast in de cache.
+ Een spraakopdracht duurt met Qwen4 ±4-9 seconden, met de 9B was dat 1-3 seconden. Om te voorkomen dat de eerste opdracht na een herstart 45 seconden duurt, stuur ik bij het opstarten meteen een nep-verzoek met de hele HA prompt erin. Dan staat die alvast in de cache.
 
 ## Een ander wake-word
 Ehh ja. Het is nog steeds "Okay Nabu" 😅 En de grap is: mijn voice pipeline heet ondertussen gewoon GUPPI. Te nerdy dus, maar toch gedaan.
-Het plan is nog steeds een eigen wake-word trainen met [openWakeWord](https://github.com/dscripka/openWakeWord). Maar dat staat nog op de lijst.
+
+Maar de titel van deze post verraadt het al: ik wil "Hé Betsy" zeggen. Dus ik ben gaan uitzoeken hoe dat moet.
+
+#### Waarom dat niet zomaar kan
+De Voice PE luistert zelf naar het wake-word, op het apparaatje, met [microWakeWord](https://github.com/kahrendt/microWakeWord). Er gaat dus niks naar de server totdat je het wake-word zegt. Top voor je privacy, maar in het menu kun je alleen kiezen uit "Okay Nabu", "Hey Jarvis" en "Hey Mycroft".
+Ik heb ook de openWakeWord app in Home Assistant draaien, die doet het wake-word op de server. Maar daar zijn alleen Engelse modellen voor en de Voice PE gebruikt die standaard niet. Dus dat schiet niet op.
+
+#### Het plan
+1. **Een "Hé Betsy" model trainen.** Dat kan in de cloud via [microwakeword.com](https://microwakeword.com/), die kan ook met Nederlandse stemmen trainen. Of lokaal met de [WakeWord Trainer voor Apple Silicon](https://github.com/TaterTotterson/microWakeWord-Trainer-AppleSilicon) op mijn MacBook. Daar kan ik er ook mijn eigen stem bij inspreken. Intel Arc wordt (natuurlijk) niet ondersteund 😥 Je krijgt een `.tflite` model van ±50KB en een json file.
+2. **De Voice PE adopteren in de ESPHome Device Builder** (die app draait al in Home Assistant). Dan maak je je eigen firmware, bovenop de officiële.
+3. **Het model toevoegen** aan de yaml van het apparaatje, naast de standaard wake-words :
+
+```yaml
+packages:
+  voice_pe: github://esphome/home-assistant-voice-pe/home-assistant-voice.yaml
+
+micro_wake_word:
+  models:
+    - model: /config/esphome/hey_betsy.json
+      id: hey_betsy
+```
+
+4. **Flashen** en dan staat "Hé Betsy" gewoon in het wake-word dropdownmenu van het apparaat in Home Assistant.
+
+De Voice PE kan trouwens twee wake-words tegelijk. Dus "Okay Nabu" blijft als tweede wake-word staan, voor als Betsy even doof is.
+
+Wel opletten: een tweelettergrepig woord als alleen "Betsy" gaat vaker per ongeluk af, daarom "Hé Betsy". En vanaf nu onderhoud ik mijn eigen firmware, updates gaan dan via de ESPHome Device Builder in plaats van automatisch. Ik ben benieuwd hoe goed zo'n zelf getraind model het doet ten opzichte van Okay Nabu.
 
 ## Model aanpassen voor Twents
 Daar ben ik nog niet aan toegekomen. Qwen4 kan prima Nederlands, maar van dialect (en humor) bakt ie nog niet zoveel. Twents praten tegen je huis is dus nog toekomstmuziek. Wordt vervolgd!
