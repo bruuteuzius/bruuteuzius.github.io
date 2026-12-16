@@ -223,7 +223,7 @@ services:
     restart: unless-stopped
 ```
 
-De pipeline is nu dus: wake-word op de Voice PE → Whisper Large v3 Turbo (in Lemonade, in het Nederlands, met een prompt vol woorden die bij ons huis horen) → LLM in Lemonade → Piper met Nathalie.
+De piepeliene is nu dus: wake-word op de Voice PE → Whisper Large v3 Turbo (in Lemonade, in het Nederlands, met een prompt vol woorden die bij ons huis horen) → LLM in Lemonade → Piper met Nathalie.
 
 ## Nederlands model zoeken/aanpassen
 Ik begon met **Gemma 4 12B**. Prima Nederlands, maar die vrat zoveel geheugen dat ie na een tijdje grotendeels in swap stond. Lekker snel dan. Toen ben ik overgestapt op **Qwen3.5-9B**, met het "nadenken" uit. Past ruim op de kaart naast Whisper, en een antwoord op "Wat is de hoofdstad van Australië?" komt binnen 2 à 4 seconden. In het Nederlands! Geen lappen Engelse tekst meer.
@@ -233,7 +233,7 @@ Toen kwam ik erachter dat Nabu alleen de lampen uit deed als ik precies de zin z
 
 Oorzaak: bij de Lemonade conversation agent stond de **Home Assistant LLM API** leeg. Het model zag dus helemaal geen apparaten en kon alleen kletsen. Een vinkje bij "Assist" en ineens heeft ie tools. Daarna heb ik de lijst met blootgestelde entities flink uitgedund. Er stonden er 138 open, inclusief schijftemperaturen van de NAS en een `scene.new_scene`. Dat is allemaal ruis voor een 9B modelletje.
 
-Wat ik ook leerde: zo'n klein model zegt heel vrolijk "Ik heb de lamp aangezet" zonder dat ie ook maar iets heeft aangezet. Dus nooit het antwoord van Nabu geloven, altijd checken of de lamp ook echt aan is. De prompt van de agent is daarom vrij streng geworden:
+Wat ik ook nog was; zo'n klein model zegt heel vrolijk "Ik heb de lamp aangezet" zonder dat ie ook maar iets heeft aangezet. Dus nooit het antwoord van Nabu geloven, altijd checken of de lamp ook echt aan is. De prompt van de agent is daarom vrij streng geworden:
 
 - Bedien het huis ALLEEN via tools, roep eerst de tool aan en antwoord daarna pas.
 - Meerdere apparaten? Eén aanroep per apparaat.
@@ -251,15 +251,15 @@ Sommige dingen kan Assist uit zichzelf niet, dus daar heb ik scripts voor gemaak
 Belangrijk truukje: zo'n script moet meteen terugkomen, anders zit het LLM te wachten tot 4 uur 's nachts. Het rekent dus het tijdstip uit, geeft het wachten door aan een tweede script en antwoordt direct "Gepland". Nadeel: een herstart van HA en de planning is weg.
 
 ### Server disconnected?!
-Met tools kwam er een nieuw probleem: "Error talking to Lemonade Server: Server disconnected". Altijd precies na een tool-aanroep. Na veel zoeken bleek dat de server de verbinding dichtgooit na een gestreamd antwoord, terwijl hij wel zegt dat ie hem open houdt (keep-alive). Home Assistant hergebruikt die verbinding voor het tweede verzoek met het resultaat van de tool... en die is dan al dicht.
+Met die tools kwam er een nieuw probleem: "Error talking to Lemonade Server: Server disconnected". Altijd precies na een tool-aanroep. Na veel zoeken bleek dat de server de verbinding dichtgooit na een gestreamd antwoord, terwijl hij wel zegt dat ie hem open houdt (keep-alive). Home Assistant hergebruikt die verbinding voor het tweede verzoek met het resultaat van de tool... en die is dan al dicht.
 Oplossing: een klein python proxytje tussen HA en Lemonade dat bij elk antwoord gewoon `Connection: close` meestuurt. Lelijk, maar het werkt.
 
 Later nog een keer een rood lampje op de Voice PE na het wake-word: de proxy gaf een gecomprimeerd antwoord door zonder te zeggen dat het gecomprimeerd was. De Lemonade integratie snapte er niks van en dan is er ineens ook geen spraak-naar-tekst meer. Ook weer opgelost in de proxy.
 
 ### Groter model: Qwen4-35B-A3B
-Een collega wees me erop dat je tegenwoordig ook modellen kan draaien die niet helemaal in je VRAM passen. **Qwen4-35B-A3B** is 35B groot, maar rekent per woord maar met ±3B (Mixture of Experts). De experts van een deel van de lagen kun je dan in het gewone werkgeheugen zetten en de rest op de kaart. Mijn nasischijf heeft 64GB geheugen, dus dat kan.
+Een collega wees me erop dat je tegenwoordig ook modellen kan draaien die niet helemaal in je VRAM passen. **Qwen4-35B-A3B** is 35B groot, maar rekent per woord maar met ongeveer 3B (Mixture of Experts). De experts van een deel van de lagen kun je dan in het gewone werkgeheugen zetten en de rest op de kaart. Mijn nasischijf heeft 64GB geheugen, dus dat kan.
 
-Lemonade's eigen llama.cpp kende dat model nog niet, dus die draait nu met een losse llama-server (Vulkan build) naast Lemonade :
+Lemonade's eigen llama.cpp kende dat model nog niet, dus ik draai dat nu met een losse llama-server (Vulkan build) naast Lemonade :
 
 ```bash
 ./llama-server \
@@ -270,7 +270,7 @@ Lemonade's eigen llama.cpp kende dat model nog niet, dus die draait nu met een l
   --jinja --chat-template-kwargs '{"enable_thinking":false}'
 ```
 
-`-ncmoe 26` betekent: de experts van de eerste 26 lagen in het werkgeheugen. Minder kan, dan is ie iets sneller, maar dan past de context van 131k niet meer op de kaart. Dat levert ±14-15 tokens per seconde op voor tekst en wat meer voor code. Niet supersnel, maar wel een stuk slimmer dan de 9B.
+`-ncmoe 26` betekent: de experts van de eerste 26 lagen in het werkgeheugen. Minder kan, dan is ie iets sneller, maar dan past de context van 131k niet meer op de kaart. Dat levert ongeveer 14-15 tokens per seconde op voor tekst en wat meer voor code. Niet supersnel, maar wel een stuk slimmer dan de 9B.
 
 Qwen4 heeft de 9B dus vervangen. Whisper + Qwen4 past precies in de 16GB, voor de 9B is er geen plek meer naast. De proxy stuurt alle verzoeken voor het oude model gewoon door naar Qwen4, dus Home Assistant merkt daar niks van. Mocht Qwen4 toch tegenvallen, dan kan ik met een scriptje terug :
 
@@ -279,12 +279,12 @@ llm-mode status   # welk model draait er
 llm-mode qwen35   # terug naar Qwen3.5-9B (±10 seconden)
 llm-mode qwen4    # weer Qwen4-35B-A3B (±1 minuut opstarten)
 ```
- Een spraakopdracht duurt met Qwen4 ±4-9 seconden, met de 9B was dat 1-3 seconden. Om te voorkomen dat de eerste opdracht na een herstart 45 seconden duurt, stuur ik bij het opstarten meteen een nep-verzoek met de hele HA prompt erin. Dan staat die alvast in de cache.
+Een spraakopdracht duurt met Qwen4 4-9 seconden, met de 9B was dat 1-3 seconden. Om te voorkomen dat de eerste opdracht na een herstart 45 seconden duurt, stuur ik bij het opstarten meteen een nep-verzoek met de hele HA prompt erin. Dan staat die alvast in de cache.
 
 ## Een ander wake-word
-Ehh ja. Het is nog steeds "Okay Nabu" 😅 En de grap is: mijn voice pipeline heet ondertussen gewoon GUPPI. Te nerdy dus, maar toch gedaan.
+Ehh ja. Het is nog steeds "Okay Nabu" 😅
 
-Maar de titel van deze post verraadt het al: ik wil "Hé Betsy" zeggen. Dus ik ben gaan uitzoeken hoe dat moet.
+Maar ik wil dus eigenlijk "Hé Betsy" kunnen zeggen. Dus ik ben gaan uitzoeken hoe dat moet.
 
 #### Waarom dat niet zomaar kan
 De Voice PE luistert zelf naar het wake-word, op het apparaatje, met [microWakeWord](https://github.com/kahrendt/microWakeWord). Er gaat dus niks naar de server totdat je het wake-word zegt. Top voor je privacy, maar in het menu kun je alleen kiezen uit "Okay Nabu", "Hey Jarvis" en "Hey Mycroft".
