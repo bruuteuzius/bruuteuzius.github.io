@@ -15,7 +15,7 @@ En Jenkins is het ook niet geworden, maar daarover zo meer.
 
 Forgejo draait sinds november op de nasischijf. Eerst alleen voor een paar private repo's met mijn docker-compose files en scripts.
 Maar de rest van mijn code stond nog gewoon op GitHub. De volleybal app, wat oude SQL-dingen, mijn Obsidian vault, noem maar op.
-Terwijl die nasischijf hier toch al staat te zoemen boven de meterkast. Net als met [home-assistant](blog/locale-ai-met-intel-arc-pro-b50): het liefst alles lokaal. Speelt misschien ook wel klein beetje mee dat er zo'n gekke meneer met wazig kapsel allemaal dingen vind van dingen.
+Terwijl die nasischijf hier toch al staat te zoemen boven de meterkast. Net als met [home-assistant](blog/locale-ai-met-intel-arc-pro-b50): het liefst alles lokaal. Speelt misschien ook wel klein beetje mee dat er zo'n gekke meneer met wazig kapsel allemaal dingen vindt van dingen.
 
 Het plan:
 - Al mijn eigen repo's van GitHub naar Forgejo. Echt de repo's die ik zelf heb gemaakt, niet de forks van anderen.
