@@ -96,7 +96,7 @@ Daarna in Home Assistant Settings, Voice Assistants, 1tje toevoegen en Ollama al
 Ik dacht ik doe ook qwen2.5:3b, dan heb ik nog ruimte over en die is lekker snel op mijn GPU. Het resultaat is best ok! Ik had net het model geladen en stel mijn testvraag : 
 "Why is the sky blue?" Het duurde in totaal 4 seconden voordat ik een heel verhaal terugkreeg van Nabu... Niet slecht toch? Maar jeetje wat een tekst. En Engels. Nouwja de basis is er. 
 
-![](media/ok-nabu.MOV) 
+<video src="/Content/Blog/media/ok-nabu.mp4" controls playsinline preload="metadata" style="max-width:100%"></video>
 
 #### Kleine sidestep
 Mijn nasischijf heeft natuurlijk een moederbord met een videokaart. Maar het is een server, die heeft geen videokaart nodig. Ga ik ook niet gebruiken want : KVM. Dus voor Piper (TTS) kan ik een App (docker) op de raspberry pi installeren, maar ik heb hiervoor een docker-compose op mijn nasischijf gemaakt en opgespind : 
